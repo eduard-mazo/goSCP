@@ -6,19 +6,21 @@ offline binary**. Files are exchanged over HTTP through a polished web UI
 executable** — no external assets, no CDN, no runtime dependencies.
 
 ```
-┌──────────────────────────────────────────────┐
+┌────────────────────────────────────────────────┐
 │  goSCP dev                                     │
 │  HTTP file exchange — single offline binary    │
-├──────────────────────────────────────────────┤
-│  Listening : http://localhost:8080             │
+├────────────────────────────────────────────────┤
+│  Listening : http://192.168.1.42:8080          │
 │  Root dir  : /srv/share                        │
-│  Token     : 3f9a…                             │
-└──────────────────────────────────────────────┘
+└────────────────────────────────────────────────┘
+  Access token: 3f9a…
 ```
 
 ## Features
 
 - 📁 Browse, upload (incl. drag-and-drop), download, rename, delete, mkdir
+- 💬 **Text** tab: a live shared board. Text posted there shows up instantly on every connected device, which is handy for moving links, passwords or snippets between a phone and a PC
+- 🌐 Startup banner prints this machine's LAN address(es), ready to open from another device
 - 🔒 Bearer-token auth (with optional password login); all file ops confined to one root dir (path-traversal safe)
 - 📦 Single binary — the Vue SPA is `go:embed`-ed, works fully offline
 - 🖥️ Cross-compiles to Linux, Windows, Android/Termux & Advantech ICR routers — zero CGO
@@ -31,7 +33,10 @@ make deps      # install Go modules + npm packages
 make run       # build frontend + binary, then run (serves ./ )
 ```
 
-Open <http://localhost:8080> and paste the token printed in the console.
+Open one of the `Listening` URLs printed in the console (any device on the same
+network can use it) and paste the access token. When bound to all interfaces
+(the default) the banner lists every LAN IPv4 address of the machine, skipping
+loopback and container/VM bridges.
 
 Serve a specific directory:
 
@@ -191,6 +196,24 @@ except `POST /token`, which is public (it's how a client obtains the token), and
 | `POST`   | `/mkdir`      | `{ "path", "name" }`                 |
 | `POST`   | `/rename`     | `{ "path", "name" }`                 |
 | `DELETE` | `/files?path=`| Delete a file/folder                 |
+| `GET`    | `/chat`       | Shared text history (last 200 messages) |
+| `POST`   | `/chat`       | Post `{ "text", "name"? }` to every device (max 64 KiB) |
+| `DELETE` | `/chat`       | Clear the shared text for everyone   |
+| `GET`    | `/chat/stream`| Server-Sent Events: `history`, then `message` / `clear` events |
+
+### Shared text
+
+The **Text** tab is backed by an in-memory board: nothing is written to disk
+and it is empty again after a restart. Each browser keeps one `fetch`-based
+SSE stream open (not `EventSource`, so the token stays in the `Authorization`
+header) and reconnects on its own after a network drop. Messages show the
+sender's optional nickname, or their IP address if no nickname is set.
+
+```bash
+# follow the board from a terminal, and post to it
+curl -N -H "Authorization: Bearer $TOKEN" http://192.168.1.42:8080/api/v1/chat/stream
+curl -H "Authorization: Bearer $TOKEN" -d '{"text":"hello"}' http://192.168.1.42:8080/api/v1/chat
+```
 
 ### Downloads
 
@@ -210,6 +233,8 @@ cmd/goscp/            # main: flags, signals, graceful shutdown
 internal/config/      # configuration (flags + env)
 internal/storage/     # path-confined filesystem operations
 internal/api/         # JSON handlers, auth/CORS/logging middleware
+internal/chat/        # in-memory broadcast hub behind the Text tab
+internal/netinfo/     # LAN address discovery for the startup banner
 internal/server/      # HTTP server, SPA fallback, wiring
 internal/assets/      # go:embed of the built frontend (dist/)
 web/                  # Vue 3 + Vite + shadcn-vue + Tailwind SPA

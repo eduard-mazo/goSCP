@@ -8,13 +8,16 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"goscp/internal/config"
+	"goscp/internal/netinfo"
 	"goscp/internal/server"
 )
 
@@ -63,24 +66,53 @@ func main() {
 }
 
 func banner(cfg *config.Config) {
-	host := cfg.Host
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "localhost"
-	}
-	url := fmt.Sprintf("http://%s:%d", host, cfg.Port)
-	fmt.Println("┌──────────────────────────────────────────────┐")
-	fmt.Printf("│  goSCP %-39s│\n", version)
+	urls, note := listenURLs(cfg)
+	fmt.Println("┌────────────────────────────────────────────────┐")
+	fmt.Printf("│  goSCP %-40s│\n", version)
 	fmt.Println("│  HTTP file exchange — single offline binary    │")
-	fmt.Println("├──────────────────────────────────────────────┤")
-	fmt.Printf("│  Listening : %-34s│\n", truncate(url, 34))
+	fmt.Println("├────────────────────────────────────────────────┤")
+	for i, u := range urls {
+		label := "Listening :"
+		if i > 0 {
+			label = "           "
+		}
+		fmt.Printf("│  %s %-34s│\n", label, truncate(u, 34))
+	}
 	fmt.Printf("│  Root dir  : %-34s│\n", truncate(cfg.Root, 34))
-	fmt.Println("└──────────────────────────────────────────────┘")
+	fmt.Println("└────────────────────────────────────────────────┘")
+	if note != "" {
+		fmt.Printf("  %s\n", note)
+	}
 	// Print the token in full on its own line so it is never truncated.
 	fmt.Printf("  Access token: %s\n", cfg.Token)
 	if cfg.Password != "" {
 		fmt.Println("  Password login: enabled (POST /api/v1/token)")
 	}
 	fmt.Println()
+}
+
+// listenURLs returns the URLs other devices can open, never "localhost": for
+// a wildcard bind, one per LAN address of this machine; for a specific --host/--addr, that address.
+func listenURLs(cfg *config.Config) (urls []string, note string) {
+	host, port, err := net.SplitHostPort(cfg.Addr)
+	if err != nil {
+		host, port = cfg.Host, strconv.Itoa(cfg.Port)
+	}
+	if !netinfo.IsWildcard(host) {
+		u := "http://" + net.JoinHostPort(host, port)
+		if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			note = "Bound to loopback: only this machine can connect (use --host 0.0.0.0 to share)."
+		}
+		return []string{u}, note
+	}
+	for _, a := range netinfo.LANAddrs() {
+		urls = append(urls, "http://"+net.JoinHostPort(a.IP.String(), port))
+	}
+	if len(urls) == 0 {
+		return []string{"port " + port + " on all interfaces"},
+			"No network address found: connect this machine to a network to reach it from other devices."
+	}
+	return urls, ""
 }
 
 func truncate(s string, n int) string {

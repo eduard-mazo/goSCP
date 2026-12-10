@@ -23,6 +23,21 @@ export interface Usage {
   dirCount: number
 }
 
+export interface ChatMessage {
+  id: number
+  text: string
+  /** Optional sender nickname. */
+  name?: string
+  /** Sender IP as seen by the server. */
+  addr: string
+  time: string
+}
+
+export type ChatEvent =
+  | { type: 'history'; messages: ChatMessage[] }
+  | { type: 'message'; message: ChatMessage }
+  | { type: 'clear' }
+
 /** Progress callback for uploads: 0..1, plus byte counts. */
 export type ProgressFn = (ratio: number, loaded: number, total: number) => void
 
@@ -144,6 +159,57 @@ export const api = {
     document.body.appendChild(a)
     a.click()
     a.remove()
+  },
+
+  chatPost: (text: string, name: string) =>
+    request<ChatMessage>('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, name }),
+    }),
+
+  chatClear: () => request<void>('/chat', { method: 'DELETE' }),
+
+  /**
+   * Follow the live chat feed (Server-Sent Events). Read with fetch rather than
+   * EventSource, which cannot send the Authorization header, so the token
+   * never goes in a URL. Resolves when the server ends the stream; rejects on
+   * network errors or when the signal aborts.
+   */
+  async chatStream(onEvent: (e: ChatEvent) => void, signal: AbortSignal): Promise<void> {
+    const res = await fetch('/api/v1/chat/stream', {
+      headers: { Authorization: `Bearer ${getToken()}`, Accept: 'text/event-stream' },
+      signal,
+      cache: 'no-store',
+    })
+    if (!res.ok || !res.body) {
+      const body = await res.json().catch(() => ({}))
+      throw new ApiError(res.status, body?.error ?? res.statusText)
+    }
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      buf += decoder.decode(value, { stream: true })
+      let end: number
+      while ((end = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, end)
+        buf = buf.slice(end + 2)
+        let event = 'message'
+        let data = ''
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event: ')) event = line.slice(7)
+          else if (line.startsWith('data: ')) data += line.slice(6)
+        }
+        if (!data) continue // heartbeat comment
+        const payload = JSON.parse(data)
+        if (event === 'history') onEvent({ type: 'history', messages: payload.messages ?? [] })
+        else if (event === 'message') onEvent({ type: 'message', message: payload.message })
+        else if (event === 'clear') onEvent({ type: 'clear' })
+      }
+    }
   },
 
   /**

@@ -45,14 +45,16 @@ func New(cfg *config.Config) (*Server, error) {
 		tokenGuard(cfg.Token, a.SignedDownload),
 	)
 
-	return &Server{
-		cfg: cfg,
-		http: &http.Server{
-			Addr:              cfg.Addr,
-			Handler:           handler,
-			ReadHeaderTimeout: 10 * time.Second,
-		},
-	}, nil
+	hs := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	// Live chat streams never go idle on their own; end them so Shutdown can
+	// drain instead of waiting out its timeout.
+	hs.RegisterOnShutdown(a.Chat.Close)
+
+	return &Server{cfg: cfg, http: hs}, nil
 }
 
 // tokenGuard applies bearer-token auth to /api routes only; static assets and

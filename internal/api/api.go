@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"goscp/internal/chat"
 	"goscp/internal/storage"
 )
 
@@ -19,6 +20,9 @@ type API struct {
 	// POST /api/v1/token. Empty disables that endpoint.
 	Password string
 
+	// Chat is the shared live text board every connected device sees.
+	Chat *chat.Hub
+
 	// downloadKey signs short-lived download links (see download.go).
 	downloadKey []byte
 }
@@ -30,6 +34,7 @@ func New(store *storage.Store, maxUpload int64, token, password string) *API {
 		MaxUploadBytes: maxUpload,
 		Token:          token,
 		Password:       password,
+		Chat:           chat.NewHub(),
 		downloadKey:    downloadKey(token),
 	}
 }

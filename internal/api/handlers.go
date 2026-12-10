@@ -27,6 +27,10 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mkdir", a.handleMkdir)
 	mux.HandleFunc("POST /api/v1/rename", a.handleRename)
 	mux.HandleFunc("DELETE /api/v1/files", a.handleDelete)
+	mux.HandleFunc("GET /api/v1/chat", a.handleChatHistory)
+	mux.HandleFunc("POST /api/v1/chat", a.handleChatPost)
+	mux.HandleFunc("DELETE /api/v1/chat", a.handleChatClear)
+	mux.HandleFunc("GET /api/v1/chat/stream", a.handleChatStream)
 }
 
 func (a *API) handleHealth(w http.ResponseWriter, _ *http.Request) {

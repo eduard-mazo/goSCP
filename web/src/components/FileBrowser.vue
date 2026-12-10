@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   CornerLeftUp, Download, Trash2, FolderPlus, Upload, RefreshCw,
   Folder, Pencil, LogOut, HardDrive, Loader2, ChevronRight,
-  Search, X, ArrowUp, ArrowDown, ArrowUpDown, Server, FolderTree,
+  Search, X, ArrowUp, ArrowDown, ArrowUpDown, Server, FolderTree, MessageSquareText,
 } from 'lucide-vue-next'
 import { api, clearToken, type Entry, type Listing, type Usage } from '@/api/client'
 import { cn, formatBytes, formatDate, formatRelative, modeToOctal, permString } from '@/lib/utils'
@@ -15,6 +15,8 @@ import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Dialog } from '@/components/ui/dialog'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import SharedText from '@/components/SharedText.vue'
+import { startChat, stopChat, unread } from '@/lib/chat'
 
 const emit = defineEmits<{ (e: 'logout'): void }>()
 
@@ -24,6 +26,14 @@ const loading = ref(false)
 const error = ref('')
 const dragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+
+// Top-level menu: the file browser or the shared live text board.
+type View = 'files' | 'text'
+const view = ref<View>('files')
+const views: { id: View; label: string; icon: typeof Folder }[] = [
+  { id: 'files', label: 'Files', icon: FolderTree },
+  { id: 'text', label: 'Text', icon: MessageSquareText },
+]
 
 // Upload progress
 const uploading = ref(false)
@@ -241,9 +251,13 @@ function onFilePick(e: Event) {
   input.value = ''
 }
 
+function onDragOver() {
+  if (view.value === 'files') dragging.value = true
+}
+
 function onDrop(e: DragEvent) {
   dragging.value = false
-  if (e.dataTransfer?.files) doUpload(e.dataTransfer.files)
+  if (view.value === 'files' && e.dataTransfer?.files) doUpload(e.dataTransfer.files)
 }
 
 function logout() {
@@ -267,6 +281,7 @@ function dirCountLabel(entry: Entry): string {
 onMounted(() => {
   void load('/')
   void refreshUsage()
+  startChat()
 })
 
 // Logging out unmounts the browser: stop any walks still running.
@@ -274,13 +289,14 @@ onBeforeUnmount(() => {
   loadGen++
   dirSizeAbort?.abort()
   usageAbort?.abort()
+  stopChat()
 })
 </script>
 
 <template>
   <div
     class="flex min-h-[100dvh] flex-col"
-    @dragover.prevent="dragging = true"
+    @dragover.prevent="onDragOver"
     @dragleave.prevent="dragging = false"
     @drop.prevent="onDrop"
   >
@@ -304,6 +320,30 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </div>
+
+        <!-- Menu -->
+        <nav class="flex shrink-0 items-center gap-0.5 rounded-lg border bg-card/60 p-0.5">
+          <button
+            v-for="v in views"
+            :key="v.id"
+            :class="cn(
+              'relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
+              view === v.id ? 'bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+            )"
+            :aria-current="view === v.id ? 'page' : undefined"
+            @click="view = v.id"
+          >
+            <component
+              :is="v.icon"
+              class="h-4 w-4"
+            />
+            {{ v.label }}
+            <span
+              v-if="v.id === 'text' && unread > 0 && view !== 'text'"
+              class="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[0.6rem] font-semibold text-primary-foreground tabular"
+            >{{ unread > 99 ? '99+' : unread }}</span>
+          </button>
+        </nav>
 
         <div class="flex items-center gap-1 sm:gap-2">
           <div
@@ -339,7 +379,17 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
+    <main
+      v-if="view === 'text'"
+      class="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7"
+    >
+      <SharedText />
+    </main>
+
+    <main
+      v-show="view === 'files'"
+      class="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6 sm:py-7"
+    >
       <!-- Toolbar -->
       <div class="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <!-- Breadcrumb -->

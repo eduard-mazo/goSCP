@@ -69,3 +69,26 @@ export function permString(mode: string): string {
   const m = mode.match(/[rwxst-]{9}$/)
   return m ? m[0] : mode
 }
+
+/**
+ * Copy text to the clipboard. The async Clipboard API only exists in secure
+ * contexts (HTTPS or localhost); over plain http on a LAN address it is
+ * missing, so fall back to a hidden textarea and execCommand('copy').
+ */
+export async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text)
+    return
+  }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.top = '-1000px'
+  document.body.appendChild(ta)
+  ta.select()
+  ta.setSelectionRange(0, text.length)
+  const ok = document.execCommand('copy')
+  ta.remove()
+  if (!ok) throw new Error('Copy is not supported by this browser')
+}
