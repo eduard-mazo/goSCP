@@ -8,8 +8,8 @@
 *.dll
 *.so
 *.dylib
-goscp
-goscp-*
+/goscp
+/goscp-*
 
 # Test & coverage
 *.test
